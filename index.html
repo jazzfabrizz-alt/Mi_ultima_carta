@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Noah · Escena Pixel</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #141218;
+      font-family: "Courier New", monospace;
+    }
+
+    .frame {
+      width: min(94vw, 820px);
+      border: 4px solid #000;
+      background: #000;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
+    }
+
+    .dialogue-box {
+      background: #fff;
+      color: #000;
+      min-height: 155px;
+      padding: 16px 22px;
+      border-bottom: 4px solid #000;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .speaker {
+      font-size: 13px;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #3d3540;
+      margin-bottom: 8px;
+    }
+
+    .text {
+      font-size: clamp(17px, 2.3vw, 23px);
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+
+    .footer-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-top: 12px;
+      font-size: 12px;
+      color: #555;
+    }
+
+    .controls {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .next-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .click-note {
+      font-size: 10px;
+      color: #b03a5b;
+      display: none;
+      white-space: nowrap;
+    }
+
+    .click-note.visible {
+      display: block;
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 12px;
+      padding: 4px 10px;
+      border: 2px solid #000;
+      background: #f3f1f5;
+      color: #000;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #000;
+      color: #fff;
+    }
+
+    button.love-btn {
+      background: #e68ea6;
+      border-color: #7d2c43;
+      color: #000;
+      font-weight: bold;
+    }
+
+    button.love-btn:hover {
+      background: #d46c8a;
+      color: #fff;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      image-rendering: pixelated;
+      cursor: default;
+    }
+
+    canvas.heart-hover {
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <div class="dialogue-box" id="dialogueBox">
+      <div>
+        <div class="speaker" id="speaker">Noah · Párrafo 1 / 9</div>
+        <div class="text" id="dialogueText"></div>
+      </div>
+      <div class="footer-bar">
+        <span id="hint">Clic, Espacio o Enter para avanzar</span>
+        <div class="controls">
+          <button type="button" id="prevBtn">Anterior</button>
+          <div class="next-wrap">
+            <button type="button" id="nextBtn">Siguiente</button>
+            <span id="clickNote" class="click-note">dale click al botón</span>
+          </div>
+          <button type="button" id="muteBtn">Sonido: ON</button>
+        </div>
+      </div>
+    </div>
+    <canvas id="scene" width="480" height="260"></canvas>
+  </div>
+
+  <!-- Guarda tu canción en la misma carpeta como mac_demarco.mp3 -->
+  <audio id="bgMusic" src="mac_demarco.mp3" loop preload="auto"></audio>
+
+  <script>
+    const paragraphs = [
+      "No pude dormir anoche porque sé que todo terminó entre nosotros, ya no siento amargura.",
+      "Sé que lo nuestro fue real y si en algún lugar distante en el futuro llegamos a vernos,",
+      "en nuestras nuevas vidas, te sonreiré con alegría y recordaré el verano que pasamos juntos",
+      "aprendiendo uno del otro y enamorándonos.",
+      "El mejor amor es aquel que despierta el alma y nos hace aspirar a más,",
+      "el que planta fuego en nuestros corazones y trae paz a nuestras mentes; eso es lo que tú me has dado, y es lo que yo esperaba darte para siempre...",
+      "Y si aún me das la oportunidad de seguir y demostrarte que será diferente, lo haré.",
+      "Te enseñaré que todo será diferente el día que estemos juntos; tómate todo el tiempo que necesites, yo te esperaré",
+      "porque al final eres la única que amo y prefiero pasar una vida solitaria si no es contigo..."
+    ];
+
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+    const speakerEl = document.getElementById("speaker");
+    const textEl = document.getElementById("dialogueText");
+    const hintEl = document.getElementById("hint");
+    const dialogueBox = document.getElementById("dialogueBox");
+    const prevBtn = document.getElementById("prevBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const clickNote = document.getElementById("clickNote");
+    const muteBtn = document.getElementById("muteBtn");
+    const bgMusic = document.getElementById("bgMusic");
+    bgMusic.volume = 0.45;
+
+    let audioCtx = null;
+    let muted = false;
+    let musicStarted = false;
+
+    function startMusicIfNeeded() {
+      if (muted || musicStarted) return;
+      bgMusic.play()
+        .then(() => { musicStarted = true; })
+        .catch(() => {});
+    }
+
+    function playBlip() {
+      if (muted) return;
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "square";
+      osc.frequency.value = 390 + (Math.random() * 45 - 22);
+
+      gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.055);
+    }
+
+    let index = 0;
+    let charIndex = 0;
+    let isTyping = false;
+    let mouthOpen = false;
+    let typeTimer = null;
+    let mouthTimer = null;
+    let advanceLock = false;
+
+    // Estado de Noah y los gatos
+    let noahX = 84;
+    let isWalkingOut = false;
+    let walkFrame = 0;
+
+    function createInitialCats() {
+      return [
+        { x: 42, y: 184, color: "#d9d9d9", ear: "#b5b5b5", speed: 1.35, delay: 120, active: true, done: false, phase: 0 },
+        { x: 156, y: 184, color: "#424242", ear: "#2a2a2a", speed: 1.5, delay: 260, active: true, done: false, phase: 1.4 },
+        { x: 215, y: 184, color: "#e89b4c", ear: "#c97a2c", speed: 1.42, delay: 390, active: true, done: false, phase: 2.6 },
+        { x: 325, y: 184, color: "#c9b39c", ear: "#a68e77", speed: 1.6, delay: 540, active: true, done: false, phase: 0.8 }
+      ];
+    }
+
+    let cats = createInitialCats();
+
+    // Epílogo
+    let finalePhase = "none"; // "none" | "catReturn" | "promptHeart" | "petalsRain" | "windTextOnly"
+    let heartVisible = true;
+    let orangeCat = {
+      x: -40,
+      y: 184,
+      color: "#e89b4c",
+      ear: "#c97a2c",
+      pawStretch: 0,
+      phase: 0,
+      sleeping: false
+    };
+
+    const heartBox = { x: 236, y: 170, w: 28, h: 24 };
+
+    // Pétalos y "Zzz"
+    let rainPetals = [];
+    let formedPetals = [];
+    let windTimer = 0;
+    let zzzParticles = [];
+    let zzzTimer = 0;
+
+    function px(x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function drawCloud(x, y, scale = 1) {
+      const s = 4 * scale;
+      px(x + s, y, s * 4, s, "#f3d5d1");
+      px(x, y + s, s * 6, s, "#f3d5d1");
+      px(x + s * 2, y - s * 0.5, s * 2, s * 0.5, "#f3d5d1");
+    }
+
+    function drawTree(x, y) {
+      px(x + 14, y + 26, 6, 36, "#6f4955");
+      px(x + 6, y + 34, 8, 4, "#6f4955");
+      px(x + 4, y + 4, 24, 24, "#6f9682");
+      px(x, y + 10, 32, 14, "#6f9682");
+      px(x + 8, y, 16, 8, "#87ab96");
+      px(x + 6, y + 16, 20, 8, "#56786a");
+    }
+
+    function drawHeart(x, y, bob) {
+      const yy = y + Math.round(bob);
+      const c = "#e68ea6";
+      px(x + 2, yy, 4, 2, c);
+      px(x + 10, yy, 4, 2, c);
+      px(x, yy + 2, 16, 4, c);
+      px(x + 2, yy + 6, 12, 3, c);
+      px(x + 4, yy + 9, 8, 2, c);
+      px(x + 6, yy + 11, 4, 2, c);
+    }
+
+    function drawSign(x, y) {
+      px(x + 6, y + 24, 6, 18, "#6f4955");
+      px(x, y, 56, 26, "#4d353b");
+      px(x + 3, y + 3, 50, 20, "#d9b08c");
+      px(x + 10, y + 8, 28, 3, "#8f654c");
+      px(x + 14, y + 14, 22, 3, "#8f654c");
+    }
+
+    function drawCat(cat, walking, stretch = 0) {
+      const x = cat.x;
+      const y = cat.y;
+
+      if (cat.sleeping) {
+        // Gato echado durmiendo con respiración suave
+        const breath = Math.sin(cat.phase * 0.45) * 0.8;
+        // Cola enrollada
+        px(x - 4, y + 12, 6, 4, cat.ear);
+        // Cuerpo acostado
+        px(x, y + 10 + breath, 18, 7 - breath * 0.4, cat.color);
+        // Cabeza apoyada
+        px(x + 13, y + 8 + breath, 9, 8, cat.color);
+        // Orejas
+        px(x + 13, y + 6 + breath, 3, 3, cat.ear);
+        px(x + 19, y + 6 + breath, 3, 3, cat.ear);
+        // Ojos cerrados
+        px(x + 16, y + 12 + breath, 2, 1, "#2a1f1b");
+        px(x + 20, y + 12 + breath, 2, 1, "#2a1f1b");
+        // Patitas guardadas
+        px(x + 10, y + 16, 4, 2, "#ffd5e0");
+        return;
+      }
+
+      const bounce = walking ? Math.abs(Math.sin(cat.phase)) * -1.5 : 0;
+      const yy = y + bounce;
+
+      // Cola
+      const tailWag = Math.sin(cat.phase * 1.3) * 3;
+      px(x - 6, yy + 6 + tailWag, 6, 3, cat.ear);
+      px(x - 9, yy + 3 + tailWag, 4, 4, cat.color);
+
+      // Cuerpo
+      px(x, yy + 6, 14, 8, cat.color);
+      // Cabeza
+      px(x + 6, yy, 10, 8, cat.color);
+      // Orejas
+      px(x + 6, yy - 3, 3, 3, cat.ear);
+      px(x + 13, yy - 3, 3, 3, cat.ear);
+      // Ojos
+      px(x + 9, yy + 3, 2, 2, "#191518");
+      px(x + 13, yy + 3, 2, 2, "#191518");
+      // Patas
+      const legSwing = walking ? Math.sin(cat.phase) * 2 : 0;
+      px(x + 2 + legSwing, yy + 14, 3, 4, cat.ear);
+      px(x + 9 - legSwing, yy + 14, 3, 4, cat.ear);
+
+      // Patita estirada hacia el corazón
+      if (stretch > 0) {
+        const reach = Math.round(stretch * 30);
+        px(x + 13, yy + 7, reach, 3, cat.color);
+        px(x + 13 + reach, yy + 6, 4, 4, "#ffd5e0");
+      }
+    }
+
+    function updateAndDrawZzz() {
+      if (!orangeCat.sleeping) return;
+
+      zzzTimer++;
+      if (zzzTimer > 42) {
+        zzzTimer = 0;
+        zzzParticles.push({
+          x: orangeCat.x + 20,
+          y: orangeCat.y + 4,
+          life: 1,
+          size: 9 + Math.floor(Math.random() * 5),
+          drift: (Math.random() - 0.3) * 0.25,
+          char: Math.random() > 0.35 ? "Z" : "z"
+        });
+      }
+
+      ctx.save();
+      ctx.textAlign = "center";
+      for (let i = zzzParticles.length - 1; i >= 0; i--) {
+        const z = zzzParticles[i];
+        z.y -= 0.38;
+        z.x += z.drift + Math.sin(z.y * 0.12) * 0.15;
+        z.life -= 0.008;
+
+        if (z.life <= 0) {
+          zzzParticles.splice(i, 1);
+          continue;
+        }
+
+        ctx.globalAlpha = Math.max(0, z.life);
+        ctx.font = `bold ${z.size}px "Courier New", monospace`;
+        ctx.strokeStyle = "#2b1d24";
+        ctx.lineWidth = 2;
+        ctx.strokeText(z.char, z.x, z.y);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(z.char, z.x, z.y);
+      }
+      ctx.restore();
+    }
+
+    function drawNoah(x, y, talking, openMouth, walking, stepPhase) {
+      const p = 3;
+      const bounce = walking ? Math.abs(Math.sin(stepPhase)) * -2 : 0;
+      const yy = y + bounce;
+      const legOffset = walking ? Math.sin(stepPhase) * 3 : 0;
+
+      px(x + p, y + 14 * p, 9 * p, 2, "rgba(0,0,0,0.22)");
+
+      px(x + 2 * p, yy, 6 * p, 2 * p, "#9c6b3f");
+      px(x + 1 * p, yy + 1 * p, 8 * p, 2 * p, "#875932");
+      px(x + 8 * p, yy + 2 * p, 2 * p, 3 * p, "#754b28");
+
+      px(x + 2 * p, yy + 2 * p, 6 * p, 5 * p, "#f3c7a5");
+
+      px(x + 3 * p, yy + 4 * p, 1 * p, 1 * p, "#1d181a");
+      px(x + 6 * p, yy + 4 * p, 1 * p, 1 * p, "#1d181a");
+
+      if (talking && openMouth) {
+        px(x + 4 * p, yy + 5.6 * p, 2 * p, 1.5 * p, "#5e2524");
+      } else {
+        px(x + 4.3 * p, yy + 6 * p, 1.4 * p, 0.7 * p, "#5e2524");
+      }
+
+      px(x + 2 * p, yy + 7 * p, 6 * p, 4 * p, "#f5f2eb");
+      px(x + 4.7 * p, yy + 7 * p, 0.6 * p, 4 * p, "#cfc8bc");
+      px(x + 0.5 * p, yy + 7.5 * p, 1.5 * p, 2.5 * p, "#eae5dc");
+      px(x + 8 * p, yy + 7.5 * p, 1.5 * p, 2.5 * p, "#eae5dc");
+      px(x + 0.5 * p, yy + 10 * p, 1.5 * p, 1.2 * p, "#f3c7a5");
+      px(x + 8 * p, yy + 10 * p, 1.5 * p, 1.2 * p, "#f3c7a5");
+
+      px(x + 2 * p, yy + 10.6 * p, 6 * p, 0.9 * p, "#3b2419");
+
+      px(x + 2 * p + legOffset, yy + 11.5 * p, 2.5 * p, 3 * p, "#4d3126");
+      px(x + 5.5 * p - legOffset, yy + 11.5 * p, 2.5 * p, 3 * p, "#4d3126");
+    }
+
+    function drawBackground(time) {
+      const bands = [
+        { y: 0, h: 42, c: "#b5c9df" },
+        { y: 42, h: 36, c: "#c6bdd8" },
+        { y: 78, h: 34, c: "#d9b5c7" },
+        { y: 112, h: 86, c: "#c9b3c4" }
+      ];
+      bands.forEach(b => px(0, b.y, canvas.width, b.h, b.c));
+
+      px(368, 56, 44, 44, "#f3e3b8");
+      px(374, 50, 32, 56, "#f3e3b8");
+
+      drawCloud(78, 42, 1.1);
+      drawCloud(238, 72, 0.9);
+      drawCloud(395, 22, 0.8);
+
+      const peaks = [
+        { cx: 55, top: 76, color: "#9c94b3" },
+        { cx: 155, top: 64, color: "#958dad" },
+        { cx: 265, top: 72, color: "#9c94b3" },
+        { cx: 385, top: 62, color: "#8e86a6" },
+        { cx: 465, top: 78, color: "#9c94b3" }
+      ];
+      peaks.forEach(pk => {
+        for (let row = 0; row < 80; row += 6) {
+          const w = 18 + row * 1.45;
+          px(pk.cx - w / 2, pk.top + row, w, 6, pk.color);
+        }
+      });
+
+      for (let x = 0; x < canvas.width; x += 24) {
+        px(x, 146, 20, 34, "#678580");
+        px(x + 8, 134, 4, 12, "#756772");
+      }
+
+      drawTree(48, 124);
+      drawTree(286, 124);
+
+      [96, 184, 272, 360, 442].forEach(fx => {
+        px(fx, 198, 4, 4, "#f4dfd2");
+        px(fx + 1, 199, 2, 2, "#d89c60");
+      });
+
+      px(0, 198, canvas.width, 16, "#96b385");
+      for (let x = 8; x < canvas.width; x += 18) {
+        px(x, 214, 5, 8, "#7e8a6b");
+      }
+
+      px(0, 222, canvas.width, 38, "#6b4b52");
+      for (let i = -40; i < canvas.width + 40; i += 22) {
+        px(i, 232, 10, 3, "#835f65");
+        px(i + 8, 246, 10, 3, "#835f65");
+      }
+
+      const bob = Math.sin(time * 0.004) * 3;
+      if (heartVisible) {
+        drawHeart(242, 174, bob);
+      }
+
+      if (finalePhase === "promptHeart" && heartVisible) {
+        ctx.save();
+        ctx.fillStyle = "#fff";
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 3;
+        ctx.font = 'bold 14px "Courier New", monospace';
+        ctx.textAlign = "center";
+        const label = "presiona el corazon";
+        const py = 152 + bob;
+        ctx.strokeText(label, 250, py);
+        ctx.fillText(label, 250, py);
+        ctx.restore();
+      }
+
+      drawSign(426, 158);
+    }
+
+    function buildPetalTextPoints(message) {
+      const off = document.createElement("canvas");
+      off.width = canvas.width;
+      off.height = canvas.height;
+      const octx = off.getContext("2d");
+      octx.fillStyle = "#fff";
+      octx.font = 'bold 46px "Courier New", monospace';
+      octx.textAlign = "center";
+      octx.textBaseline = "middle";
+      octx.fillText(message, off.width / 2, off.height / 2 - 18);
+
+      const data = octx.getImageData(0, 0, off.width, off.height).data;
+      const pts = [];
+      const step = 4;
+      for (let y = 0; y < off.height; y += step) {
+        for (let x = 0; x < off.width; x += step) {
+          const alpha = data[(y * off.width + x) * 4 + 3];
+          if (alpha > 120) {
+            pts.push({
+              tx: x,
+              ty: y,
+              x: 250 + (Math.random() * 140 - 70),
+              y: -20 - Math.random() * 110,
+              vx: 0,
+              vy: 0,
+              size: 3 + Math.random() * 1.8,
+              color: Math.random() > 0.35 ? "#ff9ebb" : "#ffd1e0"
+            });
+          }
+        }
+      }
+      return pts;
+    }
+
+    function triggerHeartExplosion() {
+      heartVisible = false;
+      orangeCat.pawStretch = 0;
+      orangeCat.sleeping = true;
+      zzzParticles = [];
+      zzzTimer = 18;
+      finalePhase = "petalsRain";
+      windTimer = 0;
+      canvas.classList.remove("heart-hover");
+
+      // Lluvia lenta de pétalos
+      rainPetals = Array.from({ length: 110 }, () => ({
+        x: Math.random() * canvas.width,
+        y: -Math.random() * canvas.height,
+        vx: (Math.random() - 0.5) * 0.45,
+        vy: 0.45 + Math.random() * 0.55,
+        swayOffset: Math.random() * Math.PI * 2,
+        size: 3 + Math.random() * 2.5,
+        color: Math.random() > 0.4 ? "#ff8fb1" : "#ffc2d4"
+      }));
+
+      formedPetals = buildPetalTextPoints("Te amo....");
+      hintEl.textContent = "Con todo mi cariño...";
+    }
+
+    function updateAndDrawPetals(time) {
+      if (finalePhase !== "petalsRain" && finalePhase !== "windTextOnly") return;
+
+      // Los pétalos de fondo siguen cayendo lentamente todo el tiempo
+      rainPetals.forEach(pt => {
+        pt.x += pt.vx + Math.sin(time * 0.0012 + pt.swayOffset) * 0.25;
+        pt.y += pt.vy;
+        if (pt.y > canvas.height + 10) {
+          pt.y = -10;
+          pt.x = Math.random() * canvas.width;
+        }
+        if (pt.x > canvas.width + 10) pt.x = -10;
+        if (pt.x < -10) pt.x = canvas.width + 10;
+        px(pt.x, pt.y, pt.size, pt.size * 0.75, pt.color);
+      });
+
+      // El "Te amo...." se forma y luego solo él se va con el viento
+      formedPetals.forEach(fp => {
+        if (finalePhase === "petalsRain") {
+          fp.x += (fp.tx - fp.x) * 0.045;
+          fp.y += (fp.ty - fp.y) * 0.045;
+        } else {
+          fp.vx += 0.075 + Math.random() * 0.02;
+          fp.vy -= 0.022;
+          fp.x += fp.vx + Math.sin(fp.y * 0.07) * 0.8;
+          fp.y += fp.vy;
+        }
+        if (fp.x < canvas.width + 90 && fp.y > -80) {
+          px(fp.x, fp.y, fp.size, fp.size * 0.75, fp.color);
+        }
+      });
+
+      if (finalePhase === "petalsRain") {
+        windTimer++;
+        if (windTimer > 260) {
+          finalePhase = "windTextOnly";
+        }
+      }
+    }
+
+    function render(time = 0) {
+      drawBackground(time);
+
+      if (isWalkingOut) {
+        noahX += 1.5;
+        walkFrame += 0.22;
+
+        cats.forEach(cat => {
+          if (!cat.active || cat.done) return;
+          if (noahX > cat.delay || cat.x > 84) {
+            cat.x += cat.speed;
+            cat.phase += 0.25;
+            if (cat.x > canvas.width + 30) cat.done = true;
+          }
+        });
+
+        const allCatsGone = cats.every(c => c.done);
+        if (noahX >= canvas.width + 40 && allCatsGone && finalePhase === "none") {
+          finalePhase = "catReturn";
+          orangeCat = {
+            x: -35,
+            y: 184,
+            color: "#e89b4c",
+            ear: "#c97a2c",
+            pawStretch: 0,
+            phase: 0,
+            sleeping: false
+          };
+        }
+      }
+
+      if (noahX < canvas.width + 40) {
+        drawNoah(noahX, 158, isTyping, mouthOpen, isWalkingOut, walkFrame);
+      }
+
+      cats.forEach(cat => {
+        if (!cat.done) {
+          const moving = isWalkingOut && (noahX > cat.delay || cat.x > 84);
+          drawCat(cat, moving, 0);
+        }
+      });
+
+      if (finalePhase === "catReturn") {
+        orangeCat.x += 1.8;
+        orangeCat.phase += 0.26;
+        drawCat(orangeCat, true, 0);
+        if (orangeCat.x >= 198) {
+          finalePhase = "promptHeart";
+        }
+      } else if (finalePhase === "promptHeart") {
+        orangeCat.pawStretch = Math.min(1, orangeCat.pawStretch + 0.06);
+        orangeCat.phase += 0.08;
+        drawCat(orangeCat, false, orangeCat.pawStretch);
+      } else if (finalePhase === "petalsRain" || finalePhase === "windTextOnly") {
+        orangeCat.phase += 0.08;
+        drawCat(orangeCat, false, 0);
+        updateAndDrawZzz();
+      }
+
+      updateAndDrawPetals(time);
+      requestAnimationFrame(render);
+    }
+
+    function getCanvasCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      return {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY
+      };
+    }
+
+    function isOverHeart(x, y) {
+      return (
+        heartVisible &&
+        x >= heartBox.x - 10 &&
+        x <= heartBox.x + heartBox.w + 10 &&
+        y >= heartBox.y - 24 &&
+        y <= heartBox.y + heartBox.h + 10
+      );
+    }
+
+    canvas.addEventListener("mousemove", (e) => {
+      if (finalePhase !== "promptHeart" || !heartVisible) {
+        canvas.classList.remove("heart-hover");
+        return;
+      }
+      const { x, y } = getCanvasCoords(e);
+      canvas.classList.toggle("heart-hover", isOverHeart(x, y));
+    });
+
+    canvas.addEventListener("click", (e) => {
+      startMusicIfNeeded();
+      if (finalePhase !== "promptHeart" || !heartVisible) return;
+      const { x, y } = getCanvasCoords(e);
+      if (isOverHeart(x, y)) {
+        triggerHeartExplosion();
+      }
+    });
+
+    function updateNextButtonUI() {
+      const isLast = index === paragraphs.length - 1;
+      if (isLast) {
+        nextBtn.textContent = "Te amo";
+        nextBtn.classList.add("love-btn");
+        clickNote.classList.add("visible");
+      } else {
+        nextBtn.textContent = "Siguiente";
+        nextBtn.classList.remove("love-btn");
+        clickNote.classList.remove("visible");
+      }
+    }
+
+    function startParagraph(i) {
+      clearTimeout(typeTimer);
+      clearInterval(mouthTimer);
+
+      isWalkingOut = false;
+      finalePhase = "none";
+      heartVisible = true;
+      noahX = 84;
+      cats = createInitialCats();
+      rainPetals = [];
+      formedPetals = [];
+      zzzParticles = [];
+      canvas.classList.remove("heart-hover");
+
+      index = Math.max(0, Math.min(paragraphs.length - 1, i));
+      const current = paragraphs[index];
+
+      speakerEl.textContent = `Noah · Párrafo ${index + 1} / ${paragraphs.length}`;
+      textEl.textContent = "";
+      charIndex = 0;
+      isTyping = true;
+      mouthOpen = false;
+      hintEl.textContent = "Hablando... clic para mostrar completo";
+      updateNextButtonUI();
+
+      mouthTimer = setInterval(() => {
+        mouthOpen = !mouthOpen;
+      }, 125);
+
+      function step() {
+        if (charIndex < current.length) {
+          const ch = current[charIndex];
+          textEl.textContent += ch;
+          if (ch !== " " && charIndex % 2 === 0) {
+            playBlip();
+          }
+          charIndex++;
+          typeTimer = setTimeout(step, 40);
+        } else {
+          finishParagraph();
+        }
+      }
+      step();
+    }
+
+    function finishParagraph() {
+      clearTimeout(typeTimer);
+      clearInterval(mouthTimer);
+      isTyping = false;
+      mouthOpen = false;
+      textEl.textContent = paragraphs[index];
+      hintEl.textContent = index === paragraphs.length - 1
+        ? "Presiona 'Te amo' para despedirse"
+        : "Clic, Espacio o Enter para el siguiente párrafo";
+    }
+
+    function triggerFinalWalk() {
+      clearTimeout(typeTimer);
+      clearInterval(mouthTimer);
+      isTyping = false;
+      mouthOpen = false;
+      isWalkingOut = true;
+      hintEl.textContent = "Hasta pronto...";
+    }
+
+    function goNextOne() {
+      startMusicIfNeeded();
+      if (advanceLock) return;
+      advanceLock = true;
+      setTimeout(() => { advanceLock = false; }, 220);
+
+      if (isTyping) {
+        finishParagraph();
+      } else if (index === paragraphs.length - 1) {
+        triggerFinalWalk();
+      } else {
+        startParagraph(index + 1);
+      }
+    }
+
+    function goPrevOne() {
+      startMusicIfNeeded();
+      if (advanceLock) return;
+      advanceLock = true;
+      setTimeout(() => { advanceLock = false; }, 220);
+      startParagraph(index - 1);
+    }
+
+    dialogueBox.addEventListener("click", (e) => {
+      if (e.target.tagName === "BUTTON") return;
+      if (index === paragraphs.length - 1 && !isTyping) return;
+      goNextOne();
+    });
+
+    nextBtn.addEventListener("click", () => {
+      startMusicIfNeeded();
+      if (index === paragraphs.length - 1) {
+        finishParagraph();
+        triggerFinalWalk();
+      } else {
+        goNextOne();
+      }
+    });
+
+    prevBtn.addEventListener("click", goPrevOne);
+
+    muteBtn.addEventListener("click", () => {
+      muted = !muted;
+      muteBtn.textContent = muted ? "Sonido: OFF" : "Sonido: ON";
+      if (muted) {
+        bgMusic.pause();
+      } else {
+        bgMusic.play().catch(() => {});
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat) return;
+      if (e.code === "Space" || e.code === "Enter" || e.code === "ArrowRight") {
+        e.preventDefault();
+        goNextOne();
+      } else if (e.code === "ArrowLeft") {
+        e.preventDefault();
+        goPrevOne();
+      }
+    });
+
+    startParagraph(0);
+    render();
+  </script>
+</body>
+</html>
